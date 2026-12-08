@@ -56,11 +56,29 @@ class Store:
         return json.loads(row[0])
 
     def save(self,state,actor,event,expected):
+        # Authorization is enforced at the persistence boundary too.
+        roles = {'ASSESSED': {'analyst', 'supervisor'},
+                 'CLARIFIED': {'customer'}, 'REVIEW': {'analyst', 'supervisor'},
+                 'OVERRIDE': {'supervisor'}}
+        authorize(actor, state, roles.get(event, set()))
         case=state['transaction_id']
+        if case != state['current']['transaction_id']:
+            raise ValueError('Transaction mismatch')
+        if (event == 'ASSESSED') != (expected == 0):
+            raise ValueError('Invalid initial event')
         with self.connect() as db:
             db.execute('BEGIN IMMEDIATE')
             current=db.execute('SELECT COALESCE(MAX(revision),0) FROM snapshots WHERE case_id=?',(case,)).fetchone()[0]
             if current!=expected or state['revision']!=expected+1: raise ValueError('Stale revision')
+            if expected:
+                previous = json.loads(db.execute(
+                    'SELECT payload FROM snapshots WHERE case_id=? AND revision=?',
+                    (case, expected)).fetchone()[0])
+                authorize(actor, previous, roles[event])
+                if previous['current'] != state['current'] or previous['config'] != state['config']:
+                    raise ValueError('Historical facts or configuration changed')
+                if previous['authorized_action'] is not None:
+                    raise ValueError('Case already closed')
             db.execute('INSERT OR IGNORE INTO cases VALUES (?)',(case,))
             db.execute('INSERT INTO snapshots VALUES (?,?,?,?,?,?)',(case,state['revision'],actor,event,datetime.now(timezone.utc).isoformat(),json.dumps(state,sort_keys=True,allow_nan=False)))
 

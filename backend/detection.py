@@ -26,21 +26,21 @@ def exposure(txs, current, entity, sanctions, cfg):
     rows = window([t for t in historical(txs,current) if t["status"]=="COMPLETED"],current,days=cfg["graph_days"])
     adj = defaultdict(list)
     for t in rows:
-        adj[t["sender_id"]].append((t["receiver_id"],t["transaction_id"]))
+        adj[t["sender_id"]].append((t["receiver_id"],t["transaction_id"],t["timestamp"]))
     targets = {s["entity_id"]:s["sanction_id"] for s in sanctions}
-    queue = deque([([entity],[])])
+    queue = deque([([entity],[],[])])
     results = []
     visits = 0
     while queue and len(results) < cfg["graph_max_paths"] and visits < 10000:
-        path, ids = queue.popleft()
+        path, ids, timestamps = queue.popleft()
         visits += 1
         if ids and path[-1] in targets:
-            results.append({"path":path,"transaction_ids":ids,"sanction_id":targets[path[-1]]})
+            results.append({"path":path,"transaction_ids":ids,"timestamps":timestamps,"sanction_id":targets[path[-1]]})
             continue
         if len(ids) < cfg["graph_depth"]:
-            for node, txid in adj[path[-1]]:
+            for node, txid, stamp in adj[path[-1]]:
                 if node not in path and len(queue) < 10000:
-                    queue.append((path+[node],ids+[txid]))
+                    queue.append((path+[node],ids+[txid],timestamps+[stamp]))
     return results
 
 
