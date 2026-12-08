@@ -1,0 +1,52 @@
+"""Pure orchestrator, usable from CLI, API or unit tests."""
+import json
+from copy import deepcopy
+from .ingestion import ROOT
+from .features import features
+from .detection import screen, exposure, evidence_for
+from .reasoning import hypotheses, questions, policy
+
+
+def config():
+    return json.loads((ROOT/"config/settings.json").read_text())
+
+
+def assess(txs,current,sanctions,entities,versions,cfg=None):
+    cfg=deepcopy(cfg if cfg is not None else config())
+    f=features(txs,current)
+    screenings={side:screen(current[side+"_id"],entities,sanctions,cfg) for side in ("sender","receiver")}
+    paths=exposure(txs,current,current["receiver_id"],sanctions,cfg)
+    e=evidence_for(current,f,screenings,paths,cfg,versions)
+    return recalculate({"transaction_id":current["transaction_id"],"current":current,
+        "features":f,"screenings":screenings,"paths":paths,"evidence":e,
+        "config":cfg,"dataset_versions":versions,"asked":[],"revision":1,
+        "authorized_action":None,"outcome":None})
+
+
+def recalculate(state):
+    s=deepcopy(state)
+    s["hypotheses"]=hypotheses(s["evidence"],s["config"])
+    s["confidence_basis"]={"history_count":s["features"]["count"],"independent_verification":any(e["type"]=="VERIFIED_DEPOSIT" for e in s["evidence"]),"customer_answer_count":len(s["asked"])}
+    ranked=questions(s["evidence"],s["hypotheses"],s["asked"],s["config"])
+    s["recommendation"]=policy(s["current"],s["evidence"],s["screenings"],ranked,s["config"])
+    s["question"]=ranked[0] if ranked and s["recommendation"]["action"]=="CLARIFY" else None
+    s["question_ranking"]=ranked if s["question"] else []
+    return s
+
+
+def answer(state,revision,qid,value):
+    if revision!=state["revision"] or state["authorized_action"] is not None: raise ValueError("Stale or closed assessment")
+    q=state["question"]
+    if not q or qid!=q["id"] or value not in q["options"]: raise ValueError("Invalid question or answer")
+    s=deepcopy(state)
+    kind=s["config"]["questions"][qid]["answers"][value]
+    s["revision"]+=1
+    s["asked"].append(qid)
+    s["evidence"].append({"id":f"{s['transaction_id']}-A{s['revision']}","type":kind,"fact":f"Customer selected {value} for {qid}","sources":[f"clarification:{qid}:{s['revision']}"],"values":{"question_id":qid,"answer":value},"quality":0.8,"as_of":s["current"]["timestamp"],"dataset_versions":s["dataset_versions"],"config_version":s["config"]["version"]})
+    return recalculate(s)
+
+
+def counterfactual(state):
+    s=deepcopy(state)
+    s["evidence"].append({"id":"HYPOTHETICAL","type":"VERIFIED_DEPOSIT","fact":"Hypothetical independent verification","quality":1.0,"sources":[],"values":{}})
+    return {"hypothetical":True,"before":state["recommendation"],"after":recalculate(s)["recommendation"]}
