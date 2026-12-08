@@ -1,0 +1,7 @@
+# Core CLI: Python 3.11+ standard library, no packages needed.
+# Optional HTTP API: obtain approved pinned builds via bank package process.
+fastapi
+pydantic>=2,<3
+uvicorn
+# Optional API integration tests
+httpx
