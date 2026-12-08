@@ -1,0 +1,17 @@
+{
+  "version":"demo-v1", "min_history":5, "amount_ratio":10, "velocity_1h":4, "fan_in_24h":5, "fuzzy_threshold":0.85, "graph_days":30, "graph_depth":2, "graph_max_paths":20, "max_questions":2, "large_amount_minor":10000000,
+  "weights": {
+    "DEPOSIT":{"DEPOSIT_DESCRIPTION":20,"OFFICIAL_YES":-20,"VERIFIED_DEPOSIT":40,"PURPOSE_DEPOSIT":20},
+    "BUSINESS":{"PURPOSE_BUSINESS":30,"OFFICIAL_YES":-15},
+    "PERSONAL":{"PURPOSE_PERSONAL":30},
+    "LEGITIMATE_INVESTMENT":{"PURPOSE_INVESTMENT":25},
+    "IMPERSONATION":{"AMOUNT_ANOMALY":5,"NEW_BENEFICIARY":5,"OFFICIAL_YES":50,"OFFICIAL_NO":-10,"VERIFIED_DEPOSIT":-25},
+    "INVESTMENT_SCAM":{"AMOUNT_ANOMALY":5,"PURPOSE_INVESTMENT":10},
+    "REDIRECTION":{"NEW_BENEFICIARY":5,"VERIFIED_DEPOSIT":-15},
+    "UNKNOWN":{}
+  },
+  "questions": {
+    "Q1":{"text":"Has anyone claiming to be an official asked you to transfer money for safety or verification?","answers":{"YES":"OFFICIAL_YES","NO":"OFFICIAL_NO","UNSURE":"UNRESOLVED","SKIP":"UNRESOLVED"},"relevance":0.9,"cost":0.15,"targets":["IMPERSONATION"]},
+    "Q2":{"text":"What is the purpose of this payment?","answers":{"DEPOSIT":"PURPOSE_DEPOSIT","BUSINESS":"PURPOSE_BUSINESS","PERSONAL":"PURPOSE_PERSONAL","INVESTMENT":"PURPOSE_INVESTMENT","UNSURE":"UNRESOLVED","SKIP":"UNRESOLVED"},"relevance":0.7,"cost":0.2,"targets":["DEPOSIT","BUSINESS","PERSONAL","LEGITIMATE_INVESTMENT","INVESTMENT_SCAM"]}
+  }
+}

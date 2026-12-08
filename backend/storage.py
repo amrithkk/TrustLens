@@ -1,0 +1,93 @@
+"""Phases 1, 6, 7: local demo authentication and versioned SQLite snapshots."""
+import json
+import sqlite3
+from datetime import datetime, timezone
+from copy import deepcopy
+from contextlib import contextmanager, closing
+
+# Demo identities only; API secrets are supplied by environment, never here.
+ROLES={"rahul":("customer","C001"),"vijay":("customer","C002"),
+       "analyst":("analyst",None),"supervisor":("supervisor",None),"auditor":("auditor",None)}
+
+
+def authorize(actor,state,allowed):
+    role,owner=ROLES.get(actor,(None,None))
+    if role not in allowed or (role=="customer" and owner!=state["current"]["sender_id"]):
+        raise PermissionError("Access denied")
+    return role
+
+
+def view(actor,state):
+    role=authorize(actor,state,{"customer","analyst","supervisor","auditor"})
+    if role=="customer":
+        return {"transaction_id":state["transaction_id"],"revision":state["revision"],
+                "amount_minor":state["current"]["amount_minor"],"currency":state["current"]["currency"],
+                "question":state["question"],"status":state["authorized_action"] or ("SAFETY_CHECK" if state["recommendation"]["action"]!="ALLOW" else "READY")}
+    # Synthetic analyst queue is shared; production requires assignment and field policy.
+    return deepcopy(state)
+
+
+class Store:
+    def __init__(self,path):
+        self.path=str(path)
+        with self.connect() as db:
+            db.executescript('''CREATE TABLE IF NOT EXISTS cases(
+                id TEXT PRIMARY KEY);
+                CREATE TABLE IF NOT EXISTS snapshots(
+                case_id TEXT NOT NULL REFERENCES cases(id), revision INTEGER NOT NULL,
+                actor TEXT NOT NULL, event TEXT NOT NULL, recorded_at TEXT NOT NULL,
+                payload TEXT NOT NULL, PRIMARY KEY(case_id,revision));
+                CREATE TRIGGER IF NOT EXISTS no_update BEFORE UPDATE ON snapshots
+                BEGIN SELECT RAISE(ABORT,'append only'); END;
+                CREATE TRIGGER IF NOT EXISTS no_delete BEFORE DELETE ON snapshots
+                BEGIN SELECT RAISE(ABORT,'append only'); END;''')
+
+    @contextmanager
+    def connect(self):
+        with closing(sqlite3.connect(self.path,timeout=5)) as db:
+            db.execute('PRAGMA foreign_keys=ON')
+            with db:
+                yield db
+
+    def latest(self,case):
+        with self.connect() as db:
+            row=db.execute('SELECT payload FROM snapshots WHERE case_id=? ORDER BY revision DESC LIMIT 1',(case,)).fetchone()
+        if not row: raise KeyError(case)
+        return json.loads(row[0])
+
+    def save(self,state,actor,event,expected):
+        case=state['transaction_id']
+        with self.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            current=db.execute('SELECT COALESCE(MAX(revision),0) FROM snapshots WHERE case_id=?',(case,)).fetchone()[0]
+            if current!=expected or state['revision']!=expected+1: raise ValueError('Stale revision')
+            db.execute('INSERT OR IGNORE INTO cases VALUES (?)',(case,))
+            db.execute('INSERT INTO snapshots VALUES (?,?,?,?,?,?)',(case,state['revision'],actor,event,datetime.now(timezone.utc).isoformat(),json.dumps(state,sort_keys=True,allow_nan=False)))
+
+    def timeline(self,actor,case):
+        authorize(actor,self.latest(case),{'analyst','supervisor','auditor'})
+        with self.connect() as db:
+            rows=db.execute('SELECT revision,actor,event,recorded_at,payload FROM snapshots WHERE case_id=? ORDER BY revision',(case,)).fetchall()
+        return [{'revision':r,'actor':a,'event':e,'recorded_at':t,'state':json.loads(p)} for r,a,e,t,p in rows]
+
+
+def review(actor,state,revision,action,reason,override=False):
+    authorize(actor,state,{'supervisor'} if override else {'analyst','supervisor'})
+    if revision!=state['revision'] or state['authorized_action'] is not None: raise ValueError('Stale or closed case')
+    if not reason.strip(): raise ValueError('Reason required')
+    if state['current']['status']!='INITIATED':
+        allowed={'REFER_INVESTIGATION'}
+    elif state['recommendation']['mandatory_review']:
+        allowed={'REFER_SANCTIONS'}
+    elif state['recommendation']['action']=='ESCALATE':
+        allowed={'REFER_INVESTIGATION','CANCEL_SIMULATED'}
+    elif state['recommendation']['action']=='CLARIFY':
+        allowed={'REFER_INVESTIGATION'}
+    else:
+        allowed={'ALLOW_SIMULATED','REFER_INVESTIGATION','CANCEL_SIMULATED'}
+    if action not in allowed: raise ValueError('Prohibited transition')
+    s=deepcopy(state); s['revision']+=1
+    s['authorized_action']=action
+    s['outcome']={'disposition':action,'reason':reason,'simulated':True,'override':override}
+    s['question']=None
+    return s
