@@ -2,7 +2,7 @@
 import csv
 import hashlib
 from datetime import datetime, timezone
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,8 +19,11 @@ def digest(path):
 
 def parse(row):
     # Decimal avoids binary floating-point errors in monetary input.
-    amount = Decimal(row["amount"])
-    if not amount.is_finite() or amount <= 0 or amount * 100 % 1:
+    try:
+        amount = Decimal(row["amount"])
+    except (InvalidOperation, TypeError, KeyError) as exc:
+        raise ValueError("Invalid amount") from exc
+    if not amount.is_finite() or amount <= 0 or amount > Decimal("92233720368547758.07") or amount * 100 % 1:
         raise ValueError("Invalid amount or fractional paise")
     stamp = datetime.fromisoformat(row["timestamp"])
     if stamp.tzinfo is None:
@@ -32,8 +35,12 @@ def parse(row):
     for key in ("transaction_id", "sender_id", "receiver_id"):
         if not row[key].strip():
             raise ValueError("Missing identifier")
+    available = datetime.fromisoformat(row.get("available_at") or row["timestamp"])
+    if available.tzinfo is None or available < stamp:
+        raise ValueError("Invalid availability time")
     return {**row, "amount_minor": int(amount * 100),
-            "timestamp": stamp.astimezone(timezone.utc).isoformat()}
+            "timestamp": stamp.astimezone(timezone.utc).isoformat(),
+            "available_at": available.astimezone(timezone.utc).isoformat()}
 
 
 def load(root=ROOT):
@@ -43,7 +50,7 @@ def load(root=ROOT):
     ids = [tx["transaction_id"] for tx in txs]
     if len(ids) != len(set(ids)):
         raise ValueError("Duplicate transaction IDs")
-    txs.sort(key=lambda tx: (tx["timestamp"], tx["transaction_id"]))
+    txs.sort(key=lambda tx: (tx["available_at"], tx["timestamp"], tx["transaction_id"]))
     sanctions = read_rows(paths[1])
     entities = {r["entity_id"]: r["name"] for r in read_rows(paths[2])}
     for row in sanctions:

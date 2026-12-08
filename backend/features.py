@@ -4,7 +4,11 @@ from statistics import mean, median
 
 
 def historical(txs, current):
-    return [t for t in txs if t["timestamp"] < current["timestamp"]]
+    cutoff = datetime.fromisoformat(current["timestamp"])
+    return [t for t in txs
+            if t["transaction_id"] != current["transaction_id"]
+            and datetime.fromisoformat(t["timestamp"]) < cutoff
+            and datetime.fromisoformat(t.get("available_at") or t["timestamp"]) < cutoff]
 
 
 def window(rows, current, **duration):
@@ -29,6 +33,7 @@ def features(txs, current):
             "new_beneficiary": not any(t["receiver_id"] == current["receiver_id"] for t in outgoing),
             "completed_24h": len(window(outgoing,current,hours=24)),
             "attempts_1h": len(window(attempts,current,hours=1)),
+            "attempts_24h": len(window(attempts,current,hours=24)),
             "attempts_7d": len(window(attempts,current,days=7)),
             "fan_in_24h": len({t["sender_id"] for t in incoming}),
             "baseline_ids": [t["transaction_id"] for t in recent],
