@@ -3,7 +3,7 @@ from .ingestion import load
 from .assessment import assess, answer
 
 
-def evaluate():
+def evaluate(report=True):
     txs,sanctions,entities,versions=load(); current=txs[-1]
     scenarios=[('routine',False,{**current,'receiver_id':'B001','amount_minor':200000},None),
                ('reported impersonation',True,current,'YES'),
@@ -20,8 +20,10 @@ def evaluate():
                'trustlens':s['recommendation']['action']!='ALLOW'}
         for method,flag in flags.items():
             counts[method]['tp' if label and flag else 'fn' if label else 'fp' if flag else 'tn']+=1
-        print(name,flags,s['recommendation']['action'])
-    print('Synthetic intervention counts:',counts,'answered questions:',question_count)
+        if report:
+            print(name,flags,s['recommendation']['action'])
+    if report:
+        print('Synthetic intervention counts:',counts,'answered questions:',question_count)
     return counts
 
 if __name__=='__main__': evaluate()

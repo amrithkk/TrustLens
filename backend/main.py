@@ -2,12 +2,21 @@
 import os
 import hmac
 from fastapi import FastAPI, Depends, Header, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
-from .ingestion import load
+from .ingestion import load, ROOT
+from .evaluate import evaluate
 from .assessment import assess, answer, counterfactual
 from .storage import Store, ROLES, authorize, view, review
 
 app=FastAPI(title='TrustLens synthetic demo')
+app.mount('/ui', StaticFiles(directory=ROOT / 'frontend'), name='ui')
+
+
+@app.get('/', include_in_schema=False)
+def index():
+    return FileResponse(ROOT / 'frontend' / 'index.html')
 
 
 def actor(authorization: str = Header(default='')):
@@ -108,4 +117,54 @@ def simulate(txid:str,user=Depends(actor)):
     def run():
         s=store().latest(txid); authorize(user,s,{'analyst','supervisor'})
         return counterfactual(s)
+    return handle(run)
+
+
+class ReplayRequest(BaseModel):
+    index: int = Field(ge=0)
+
+
+def require_staff(user):
+    authorize(user, {}, {'analyst', 'supervisor', 'auditor'})
+
+
+@app.get('/datasets')
+def datasets(user=Depends(actor)):
+    def run():
+        require_staff(user)
+        txs, sanctions, entities, versions = load()
+        return {'synthetic': True, 'transactions': len(txs), 'sanctions': len(sanctions),
+                'entities': len(entities), 'versions': versions}
+    return handle(run)
+
+
+@app.post('/replay/next')
+def replay_next(body: ReplayRequest, user=Depends(actor)):
+    def run():
+        authorize(user, {}, {'analyst', 'supervisor'})
+        txs, _, _, _ = load()
+        if body.index >= len(txs):
+            return {'done': True, 'next_index': len(txs), 'assessment': None}
+        result = create(txs[body.index]['transaction_id'], user)
+        return {'done': False, 'next_index': body.index + 1, 'assessment': result}
+    return handle(run)
+
+
+@app.get('/cases')
+def cases(user=Depends(actor)):
+    def run():
+        require_staff(user)
+        db = store()
+        with db.connect() as connection:
+            ids = connection.execute('SELECT id FROM cases ORDER BY id').fetchall()
+        return [{'transaction_id': txid, 'revision': (state := db.latest(txid))['revision'],
+                 'recommendation': state['recommendation']['action']} for (txid,) in ids]
+    return handle(run)
+
+
+@app.get('/metrics')
+def metrics(user=Depends(actor)):
+    def run():
+        require_staff(user)
+        return {'synthetic': True, 'scenario_count': 4, 'counts': evaluate(report=False)}
     return handle(run)

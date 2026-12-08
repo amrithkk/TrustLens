@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TrustLens 2.0 | Synthetic demo</title>
+<link rel="stylesheet" href="/ui/style.css">
+<script src="/ui/app.js" defer></script>
+</head>
+<body>
+<header><p class="eyebrow">TRUSTLENS 2.0 · OFFLINE PROTOTYPE</p><h1>Payment decision workspace</h1><p>Fictional data only. Recommendations and dispositions are simulated.</p></header>
+<main>
+<section><h2>Session and case</h2><label>Role token <input id="token" type="password" autocomplete="off"></label><label>Transaction <input id="tx" value="T009" maxlength="40"></label><div class="actions"><button id="dataset">Validate fixture</button><button id="replay">Replay next</button><button id="assess">Assess payment</button><button id="load">Load assessment</button><button id="queue">Monitoring queue</button></div><p id="status" role="status" aria-live="polite">Enter an authorized local demo token.</p></section>
+<section><h2>Decision evidence card</h2><p id="decision">No assessment loaded.</p><div id="evidence"></div><div id="hypotheses"></div></section>
+<section><h2>Customer clarification</h2><p id="question">No question loaded.</p><div id="answers" class="actions"></div></section>
+<section><h2>Human review</h2><label>Simulated action <select id="action"><option>REFER_INVESTIGATION</option><option>CANCEL_SIMULATED</option><option>REFER_SANCTIONS</option><option>ALLOW_SIMULATED</option></select></label><label>Reason <input id="reason" maxlength="500"></label><div class="actions"><button id="review">Record review</button><button id="override">Supervisor override</button></div></section>
+<section><h2>Exposure, timeline and evaluation</h2><div class="actions"><button id="graph">Exposure paths</button><button id="timeline">Decision time machine</button><button id="simulate">Hypothetical verification</button><button id="metrics">Synthetic metrics</button></div><pre id="detail" tabindex="0">No detail loaded.</pre></section>
+</main></body></html>
