@@ -59,6 +59,8 @@ function signOut() {
   role = null; state = null; $("role").textContent = "Not connected";
   clearCase(); ["dataset-result","queue-result","metrics-result"].forEach(reset);
   $("dataset").replaceChildren(new Option("Built-in Rahul fixture","fixture"));
+  ["reason","mapping","transactions","entities","sanctions"].forEach((id) => { $(id).value = ""; });
+  $("confirm").checked = false;
   visibility();
 }
 function render(value) {
@@ -143,6 +145,11 @@ bind("queue", async () => {
   }));
 });
 bind("assess", async () => render(await api("/payments/" + tx() + "/assess?dataset_id=" + encodeURIComponent($("dataset").value),"POST")));
+bind("new-payment", async () => {
+  if (!$("confirm").checked) throw new Error("Confirm synthetic data first.");
+  const result = await api("/payments/assess","POST",{dataset_id:$("dataset").value,transaction_id:$("new-id").value,timestamp:$("new-time").value,sender_id:$("new-sender").value,receiver_id:$("new-receiver").value,amount:$("new-amount").value,description:$("new-description").value,synthetic_confirmed:true});
+  $("tx").value = result.transaction_id; clearCase(); render(result);
+});
 bind("load", async () => { clearCase(); render(await api(path("assessment"))); });
 function revision() { if (!state) throw new Error("Load a case first."); return state.revision; }
 for (const action of ["review","override"]) bind(action, async () => render(await api(casePath(action),"POST",{revision:revision(),action:$("action").value,reason:$("reason").value})));
@@ -186,12 +193,16 @@ bind("timeline", async () => {
   }
 });
 bind("simulate", async () => {
-  const result = await api(path("simulate"),"POST");
+  const result = await api(path("simulate") + "?scenario=" + encodeURIComponent($("scenario").value),"POST");
   reset("simulation-result").textContent = "Hypothetical only: " + result.before.action + " → " + result.after.action + ". Actual assessment unchanged.";
 });
 bind("metrics", async () => {
-  const result = await api("/metrics");
+  const result = await api("/metrics/extended");
   table("metrics-result",["Method","TP","FP","TN","FN","Recall"],Object.entries(result.counts).map(([name,c]) => [name,c.tp,c.fp,c.tn,c.fn,c.tp+c.fn ? (100*c.tp/(c.tp+c.fn)).toFixed(1)+"%" : "Unavailable"]));
-  element("p","Synthetic scenarios only: " + result.scenario_count + ". Not real-world fraud accuracy.",$("metrics-result"));
+  const parent = $("metrics-result");
+  element("p","Synthetic executions: " + result.scenario_count + " (" + result.distinct_templates + " distinct templates). Not real-world fraud accuracy.",parent);
+  for (const [label,value] of [["Questions per payment",result.questions_per_payment],["Intervention rate",result.intervention_rate],["Evidence reference validity",result.evidence_reference_validity],["Audit reconstruction rate",result.audit_reconstruction_rate],["p50 latency (ms)",result.latency_ms.p50],["p95 latency (ms)",result.latency_ms.p95]]) {
+    const metric = element("p",label + ": " + (value === null ? "Unavailable" : value.toFixed(3)),parent); metric.className = "metric";
+  }
 });
 visibility();

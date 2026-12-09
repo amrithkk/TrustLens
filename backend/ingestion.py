@@ -35,6 +35,8 @@ def parse(row):
     for key in ("transaction_id", "sender_id", "receiver_id"):
         if not isinstance(row.get(key), str) or not row[key].strip():
             raise ValueError("Missing identifier")
+    if not isinstance(row.get("description"), str):
+        raise ValueError("Description must be text (may be empty)")
     available = datetime.fromisoformat(row.get("available_at") or row["timestamp"])
     if available.tzinfo is None or available < stamp:
         raise ValueError("Invalid availability time")

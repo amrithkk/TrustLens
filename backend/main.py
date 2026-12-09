@@ -5,7 +5,7 @@ from fastapi import FastAPI, Depends, Header, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
-from .ingestion import load, ROOT
+from .ingestion import load, parse, ROOT
 from .datasets import DatasetRegistry, prepare, MAX_BYTES
 from .evaluate import evaluate, extended_evaluation
 from .assessment import assess, answer, counterfactual
@@ -23,7 +23,7 @@ def index():
 def actor(authorization: str = Header(default='')):
     if not authorization.startswith('Bearer '): raise HTTPException(401,'Authentication required')
     token=authorization[7:]
-    matches=[name for name in ROLES if (secret:=os.getenv('TRUSTLENS_TOKEN_'+name.upper())) and hmac.compare_digest(token,secret)]
+    matches=[name for name in ROLES if (secret:=os.getenv('TRUSTLENS_TOKEN_'+name.upper())) and hmac.compare_digest(token.encode(),secret.encode())]
     if len(matches)!=1: raise HTTPException(401,'Invalid credentials')
     return matches[0]
 
@@ -92,7 +92,7 @@ def clarify(txid:str,body:Answer,user=Depends(actor)):
         s=answer(old,body.revision,body.question_id,body.answer)
         db.save(s,user,'CLARIFIED',body.revision)
         return view(user,s)
-    return handle(run)
+    return handle(lambda: audited(user, txid, 'CLARIFICATION', run))
 
 
 def audited(user, txid, operation, fn):
@@ -143,7 +143,7 @@ def simulate(txid: str, scenario: str = 'VERIFIED_DEPOSIT', user=Depends(actor))
     def run():
         s=store().latest(txid); authorize(user,s,{'analyst','supervisor'})
         return counterfactual(s, scenario)
-    return handle(run)
+    return handle(lambda: audited(user, txid, 'SIMULATE', run))
 
 
 class ReplayRequest(BaseModel):
@@ -277,4 +277,46 @@ def metrics_extended(user=Depends(actor)):
     def run():
         require_staff(user)
         return extended_evaluation()
+    return handle(run)
+
+
+class SyntheticPayment(BaseModel):
+    dataset_id: str = 'fixture'
+    transaction_id: str = Field(pattern=r'^[A-Za-z0-9_.-]{1,80}$')
+    timestamp: str
+    sender_id: str = Field(min_length=1, max_length=120)
+    receiver_id: str = Field(min_length=1, max_length=120)
+    amount: str = Field(min_length=1, max_length=40)
+    description: str = Field(default='', max_length=500)
+    synthetic_confirmed: bool
+
+
+@app.post('/payments/assess')
+def assess_synthetic(body: SyntheticPayment, user=Depends(actor)):
+    """Assess an explicitly simulated pending payment against registered history."""
+    def run():
+        authorize(user, {}, {'analyst', 'supervisor'})
+        if not body.synthetic_confirmed:
+            raise ValueError('Only synthetic payments permitted')
+        data = registry().get(body.dataset_id)
+        txid = 'SIM:' + body.dataset_id + ':' + body.transaction_id
+        current = parse({'transaction_id': txid, 'timestamp': body.timestamp,
+                         'sender_id': body.sender_id, 'receiver_id': body.receiver_id,
+                         'amount': body.amount, 'currency': 'INR', 'status': 'INITIATED',
+                         'description': body.description})
+        current['dataset_id'] = body.dataset_id
+        current['source_row'] = None
+        current['source_kind'] = 'SYNTHETIC_SUBMISSION'
+        db = store()
+        try:
+            old = db.latest(txid)
+        except KeyError:
+            old = None
+        if old is not None:
+            if old['current'] != current:
+                raise ValueError('Conflicting synthetic transaction identifier')
+            return view(user, old)
+        state = assess(data['transactions'], current, data['sanctions'], data['entities'], data['versions'])
+        db.save(state, user, 'ASSESSED', 0)
+        return view(user, state)
     return handle(run)

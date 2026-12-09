@@ -23,9 +23,11 @@ def authorize(actor,state,allowed):
 def view(actor,state):
     role=authorize(actor,state,{"customer","analyst","supervisor","auditor"})
     if role=="customer":
+        question = state["question"]
+        customer_question = {k: question[k] for k in ("id", "text", "options")} if question else None
         return {"transaction_id":state["transaction_id"],"revision":state["revision"],
                 "amount_minor":state["current"]["amount_minor"],"currency":state["current"]["currency"],
-                "question":state["question"],"status":state["authorized_action"] or ("SAFETY_CHECK" if state["recommendation"]["action"]!="ALLOW" else "READY")}
+                "question":customer_question,"status":state["authorized_action"] or ("SAFETY_CHECK" if state["recommendation"]["action"]!="ALLOW" else "READY")}
     # Synthetic analyst queue is shared; production requires assignment and field policy.
     result = deepcopy(state)
     if role == "auditor":

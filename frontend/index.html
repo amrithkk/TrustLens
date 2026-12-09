@@ -22,6 +22,14 @@
 <label>Active dataset <select id="dataset"><option value="fixture">Built-in Rahul fixture</option></select></label>
 <div class="actions"><button id="replay">Replay next observed event</button><button id="queue">Refresh monitoring queue</button></div>
 <div id="dataset-result"></div><div id="queue-result"></div>
+<details><summary>Assess a new synthetic pending payment</summary>
+<label>Reference <input id="new-id" value="demo-payment"></label>
+<label>Timestamp with timezone <input id="new-time" value="2026-11-25T10:30:00+05:30"></label>
+<label>Sender ID <input id="new-sender" value="C001"></label>
+<label>Receiver ID <input id="new-receiver" value="B009"></label>
+<label>Amount (INR) <input id="new-amount" value="200000"></label>
+<label>Description <input id="new-description" value="Security deposit"></label>
+<button id="new-payment">Assess synthetic payment</button></details>
 </section>
 <section id="case-panel" data-roles="customer analyst supervisor auditor" hidden>
 <h2>2 · Payment assessment</h2><label>Transaction reference <input id="tx" value="T009" maxlength="300"></label>
@@ -39,7 +47,7 @@
 </section>
 <section data-roles="analyst supervisor auditor" hidden>
 <h2>4 · Evidence exploration</h2>
-<div class="actions"><button id="graph">Show exposure graph</button><button id="timeline">Show Decision Time Machine</button><button id="simulate" data-roles="analyst supervisor" hidden>Hypothetical verification</button><button id="metrics">Evaluation metrics</button></div>
+<div class="actions"><button id="graph">Show exposure graph</button><button id="timeline">Show Decision Time Machine</button><label data-roles="analyst supervisor" hidden>Hypothetical evidence <select id="scenario"><option>VERIFIED_DEPOSIT</option><option>OFFICIAL_YES</option><option>INVESTMENT_PRESSURE</option><option>BENEFICIARY_CHANGED</option></select></label><button id="simulate" data-roles="analyst supervisor" hidden>Compare hypothetical decision</button><button id="metrics">Evaluation metrics</button></div>
 <div id="graph-result"></div><div id="timeline-result"></div><div id="simulation-result"></div><div id="metrics-result"></div>
 </section>
 </main><footer>Offline demonstration · not a real payment service or sanctions clearance system.</footer>

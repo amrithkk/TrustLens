@@ -3,6 +3,7 @@ import csv
 import hashlib
 import io
 import json
+import re
 import sqlite3
 from datetime import datetime, timezone
 from typing import Any
@@ -70,6 +71,8 @@ def prepare(transactions: str, entities: str, sanctions: str, mapping=None,
             tx = parse(row)
             Transaction.from_record(tx)
             raw_id = tx["transaction_id"]
+            if not re.fullmatch(r"[A-Za-z0-9_.:-]{1,120}", raw_id):
+                raise ValueError("Unsupported transaction identifier")
             if raw_id in seen:
                 raise ValueError("Duplicate transaction ID")
             seen.add(raw_id)
