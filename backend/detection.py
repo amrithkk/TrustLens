@@ -50,7 +50,7 @@ def evidence_for(current, f, screenings, paths, cfg, versions):
         records.append({"id":f"{current['transaction_id']}-E{len(records)+1:03}",
                         "type":kind,"fact":fact,"sources":sources,
                         "values":values,"quality":quality,"as_of":current["timestamp"],
-                        "config_version":cfg["version"],"dataset_versions":versions})
+                        "config_version":cfg["version"],"algorithm_version":"evidence-v2:"+kind,"dataset_versions":versions})
     txid = current["transaction_id"]
     if f["count"] < cfg["min_history"]:
         add("SPARSE_HISTORY","Insufficient baseline",f["baseline_ids"]+[txid],{"count":f["count"]})

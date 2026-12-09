@@ -2,17 +2,19 @@
 import json
 from copy import deepcopy
 from .ingestion import ROOT
+from .contracts import validate_config, Transaction
 from .features import features
 from .detection import screen, exposure, evidence_for
 from .reasoning import hypotheses, questions, policy
 
 
 def config():
-    return json.loads((ROOT/"config/settings.json").read_text())
+    return validate_config(json.loads((ROOT / "config/settings.json").read_text(encoding="utf-8")))
 
 
 def assess(txs,current,sanctions,entities,versions,cfg=None):
-    cfg=deepcopy(cfg if cfg is not None else config())
+    cfg = validate_config(deepcopy(cfg if cfg is not None else config()))
+    Transaction.from_record(current)
     f=features(txs,current)
     screenings={side:screen(current[side+"_id"],entities,sanctions,cfg) for side in ("sender","receiver")}
     paths=exposure(txs,current,current["receiver_id"],sanctions,cfg)

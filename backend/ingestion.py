@@ -33,7 +33,7 @@ def parse(row):
     }:
         raise ValueError("Unsupported currency or lifecycle")
     for key in ("transaction_id", "sender_id", "receiver_id"):
-        if not row[key].strip():
+        if not isinstance(row.get(key), str) or not row[key].strip():
             raise ValueError("Missing identifier")
     available = datetime.fromisoformat(row.get("available_at") or row["timestamp"])
     if available.tzinfo is None or available < stamp:
