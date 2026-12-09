@@ -11,7 +11,7 @@ def normalize(name):
 
 def screen(entity_id, entities, sanctions, cfg):
     # Shared authoritative IDs are a synthetic-fixture assumption only.
-    direct = [s["sanction_id"] for s in sanctions if s["entity_id"] == entity_id]
+    direct = [s["sanction_id"] for s in sanctions if s.get("trusted_identity", True) and s["entity_id"] == entity_id]
     if direct:
         return {"status":"CONFIRMED_IDENTITY_MATCH", "matches":direct}
     name = normalize(entities.get(entity_id, ""))
@@ -27,7 +27,7 @@ def exposure(txs, current, entity, sanctions, cfg, metadata=None):
     adj = defaultdict(list)
     for t in rows:
         adj[t["sender_id"]].append((t["receiver_id"],t["transaction_id"],t["timestamp"]))
-    targets = {s["entity_id"]:s["sanction_id"] for s in sanctions}
+    targets = {s["entity_id"]:s["sanction_id"] for s in sanctions if s.get("trusted_identity", True)}
     queue = deque([([entity],[],[])])
     results = []
     visits = 0

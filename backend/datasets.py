@@ -62,6 +62,7 @@ def prepare(transactions: str, entities: str, sanctions: str, mapping=None,
     if not trusted_ids:
         for row in sanctions_rows:
             row["entity_id"] = "unmapped:" + row["entity_id"]
+            row["trusted_identity"] = False
     entity_map = {row["entity_id"]: row["name"] for row in entity_rows}
     txs, rejected, seen = [], [], set()
     for number, row in _rows(transactions, REQUIRED_TX, mapping):

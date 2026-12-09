@@ -11,7 +11,7 @@ def hypotheses(evidence,cfg):
                         "contributions":contributions,
                         "missing":[cfg.get("intent_missing", {}).get(intent, "Independent purpose verification")] if not any(e["type"]=="VERIFIED_DEPOSIT" and intent=="DEPOSIT" for e in evidence) else [],
                         "explanation":f"{intent}: weighted supporting and contradicting evidence; score is not probability"})
-    return sorted(results,key=lambda h:-h["support"])
+    return sorted(results,key=lambda h:(-h["support"], h["intent"]))
 
 
 def questions(evidence,hs,asked,cfg):
@@ -30,7 +30,7 @@ def questions(evidence,hs,asked,cfg):
         # A binary official-safety answer has high decision relevance.
         utility=q["relevance"]*(0.5+0.5*separation)-q["cost"]-q.get("privacy_cost", 0)
         if qid=="Q1" and "IMPERSONATION" in unresolved: utility+=cfg.get("policy", {}).get("official_relevance_bonus", 0.25)
-        if utility>0: ranked.append({"id":qid,"utility":round(utility,4),"text":q["text"],"options":list(q["answers"]), "reason":"Separates unresolved hypotheses with positive decision utility"})
+        if utility>0: ranked.append({"id":qid,"utility":round(utility,4),"text":q["text"],"options":sorted(q["answers"]), "reason":"Separates unresolved hypotheses with positive decision utility"})
     return sorted(ranked,key=lambda q:(-q["utility"],q["id"]))
 
 

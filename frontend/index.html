@@ -3,16 +3,44 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>TrustLens 2.0 | Synthetic demo</title>
+<title>TrustLens | Payment safety workspace</title>
 <link rel="stylesheet" href="/ui/style.css">
 <script src="/ui/app.js" defer></script>
 </head>
 <body>
-<header><p class="eyebrow">TRUSTLENS 2.0 · OFFLINE PROTOTYPE</p><h1>Payment decision workspace</h1><p>Fictional data only. Recommendations and dispositions are simulated.</p></header>
+<header><div class="brand">TRUSTLENS <span>2.0</span></div><p>Payment safety intelligence · synthetic simulation only</p><div class="session"><label>Demo role token <input id="token" type="password" autocomplete="off"></label><button id="login">Connect</button><button id="logout">Sign out</button><strong id="role">Not connected</strong></div></header>
 <main>
-<section><h2>Session and case</h2><label>Role token <input id="token" type="password" autocomplete="off"></label><label>Transaction <input id="tx" value="T009" maxlength="40"></label><div class="actions"><button id="dataset">Validate fixture</button><button id="replay">Replay next</button><button id="assess">Assess payment</button><button id="load">Load assessment</button><button id="queue">Monitoring queue</button></div><p id="status" role="status" aria-live="polite">Enter an authorized local demo token.</p></section>
-<section><h2>Decision evidence card</h2><p id="decision">No assessment loaded.</p><div id="evidence"></div><div id="hypotheses"></div></section>
-<section><h2>Customer clarification</h2><p id="question">No question loaded.</p><div id="answers" class="actions"></div></section>
-<section><h2>Human review</h2><label>Simulated action <select id="action"><option>REFER_INVESTIGATION</option><option>CANCEL_SIMULATED</option><option>REFER_SANCTIONS</option><option>ALLOW_SIMULATED</option></select></label><label>Reason <input id="reason" maxlength="500"></label><div class="actions"><button id="review">Record review</button><button id="override">Supervisor override</button></div></section>
-<section><h2>Exposure, timeline and evaluation</h2><div class="actions"><button id="graph">Exposure paths</button><button id="timeline">Decision time machine</button><button id="simulate">Hypothetical verification</button><button id="metrics">Synthetic metrics</button></div><pre id="detail" tabindex="0">No detail loaded.</pre></section>
-</main></body></html>
+<p id="status" role="status" aria-live="polite">Enter a local demo token to begin.</p>
+<section id="datasets-panel" data-roles="analyst supervisor" hidden>
+<h2>1 · Dataset and replay</h2><p>Use fictional or explicitly approved synthetic CSVs only. Data stays in the local demo database.</p>
+<label>Transactions CSV <input id="transactions" type="file" accept=".csv,text/csv"></label>
+<label>Entities CSV <input id="entities" type="file" accept=".csv,text/csv"></label>
+<label>Sanctions CSV <input id="sanctions" type="file" accept=".csv,text/csv"></label>
+<label>Column mapping (optional JSON: canonical field to CSV header) <textarea id="mapping" rows="2" placeholder='{"transaction_id":"payment_id"}'></textarea></label>
+<label class="check"><input id="confirm" type="checkbox"> I confirm this is synthetic data.</label>
+<div class="actions"><button id="upload">Validate and register</button><button id="dataset-list">Refresh datasets</button></div>
+<label>Active dataset <select id="dataset"><option value="fixture">Built-in Rahul fixture</option></select></label>
+<div class="actions"><button id="replay">Replay next observed event</button><button id="queue">Refresh monitoring queue</button></div>
+<div id="dataset-result"></div><div id="queue-result"></div>
+</section>
+<section id="case-panel" data-roles="customer analyst supervisor auditor" hidden>
+<h2>2 · Payment assessment</h2><label>Transaction reference <input id="tx" value="T009" maxlength="300"></label>
+<div class="actions"><button id="assess" data-roles="analyst supervisor" hidden>Assess registered payment</button><button id="load">Load assessment</button></div>
+<div id="decision" class="decision">No assessment loaded.</div><div id="facts"></div>
+<div id="staff-evidence" data-roles="analyst supervisor auditor" hidden><h3>Evidence and source references</h3><div id="evidence"></div><h3>Competing hypotheses (support scores, not probabilities)</h3><div id="hypotheses"></div></div>
+<div data-roles="customer" hidden><h3>Payment safety clarification</h3><p id="question">No question loaded.</p><div id="answers" class="actions"></div></div>
+</section>
+<section data-roles="analyst supervisor" hidden>
+<h2>3 · Human review and investigation</h2>
+<div data-roles="supervisor" hidden><label>Assign reviewer <select id="reviewer"><option>analyst</option><option>analyst2</option></select></label><button id="assign">Assign case</button></div>
+<label>Simulated disposition <select id="action"><option>REFER_INVESTIGATION</option><option>CANCEL_SIMULATED</option><option>REFER_SANCTIONS</option><option>ALLOW_SIMULATED</option><option>HOLD_SIMULATED</option></select></label><label>Reason <textarea id="reason" maxlength="500"></textarea></label>
+<div class="actions"><button id="review">Record disposition</button><button id="override" data-roles="supervisor" hidden>Supervisor override</button></div>
+<label>Simulated investigation finding <select id="outcome-status"><option>UNRESOLVED</option><option>SIMULATED_SCAM</option><option>SIMULATED_LEGITIMATE</option></select></label><button id="outcome">Record finding and close</button>
+</section>
+<section data-roles="analyst supervisor auditor" hidden>
+<h2>4 · Evidence exploration</h2>
+<div class="actions"><button id="graph">Show exposure graph</button><button id="timeline">Show Decision Time Machine</button><button id="simulate" data-roles="analyst supervisor" hidden>Hypothetical verification</button><button id="metrics">Evaluation metrics</button></div>
+<div id="graph-result"></div><div id="timeline-result"></div><div id="simulation-result"></div><div id="metrics-result"></div>
+</section>
+</main><footer>Offline demonstration · not a real payment service or sanctions clearance system.</footer>
+</body></html>
