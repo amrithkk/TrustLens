@@ -1,42 +1,40 @@
 # TrustLens 2.0
 
-Deterministic, LLM-independent payment-deception decision support. Synthetic demo only; no real payment execution, real customer data, external AI API or downloaded model weights.
+Synthetic payment-deception decision support. No live payments, external AI, or downloaded model weights. Standard-library core; optional local browser/API requires bank-approved packages.
 
-## Offline quick start
-
+## Run the offline core
 Python 3.11+ from the repository root:
-
-```bash
+```sh
 python -m backend.demo
-python -m unittest discover -s tests -v
+python -S -m unittest discover -s tests -v
 python -m backend.evaluate
 ```
 
-Core needs no installation. Optional API tests are skipped when their dependencies are unavailable. To verify the standard-library-only core, use python -S -m unittest discover -s tests -v.
-
-## Optional local browser workspace
-
-Obtain approved pinned FastAPI, Pydantic, Uvicorn and HTTPX packages internally before use. The requirements file is a dependency inventory, not an approved lockfile. Set five distinct random environment tokens (TRUSTLENS_TOKEN_RAHUL, TRUSTLENS_TOKEN_VIJAY, TRUSTLENS_TOKEN_ANALYST, TRUSTLENS_TOKEN_SUPERVISOR, TRUSTLENS_TOKEN_AUDITOR). Set TRUSTLENS_DB to an ignored local .db file. Never commit tokens or share real data.
-
-```bash
-python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
+## Run the complete local workspace
+Use an approved local environment with FastAPI, Pydantic, Uvicorn and HTTPX. requirements.txt is an inventory, not an approved lockfile.
+```sh
+python -m backend.run
 ```
+The launcher prints distinct local demo role tokens and binds only to 127.0.0.1:8000. Open http://127.0.0.1:8000/ and enter the desired token. Never share tokens or use real customer data. Set TRUSTLENS_DB to a fresh local ignored database path to reset; stop the server first. Existing pre-upgrade snapshots may lack new fields; use a fresh DB for this demo.
 
-Open http://127.0.0.1:8000/ for the workspace or /docs for the API. Paste an authorized demo role token into the password field. Start with the analyst token, validate the fixture, replay or assess T009, inspect the evidence. Switch to Rahul's token, load T009 and answer Q1. Switch to analyst, reload and record a simulated review. Switch to auditor to inspect the historical timeline. The backend checks all role permissions; visibility of buttons is not authorization. To reset, stop the local server and use a new empty database path.
+1. Analyst: select built-in fixture, replay or assess T009.
+2. Inspect evidence, competing intents, exposure graph and hypothetical verification.
+3. Sign in as Rahul; load T009, answer Q1 YES.
+4. Supervisor: assign the case to analyst if desired.
+5. Analyst: reload and record a simulated disposition; record a separate simulated investigation outcome.
+6. Auditor: load T009 and inspect all historical revisions.
+7. Optionally register authorized synthetic CSVs, select the dataset, and replay. Unmapped sanctions IDs are never treated as confirmed. See docs/traceability.md.
 
-## Architecture
+Run all tests with optional dependencies installed:
+```sh
+python -m unittest discover -s tests -v
+python -m compileall -q backend tests
+python -m tabnanny backend tests
+node --check frontend/app.js
+```
+Extended synthetic evaluation: python -c "from backend.evaluate import extended_evaluation; import json; print(json.dumps(extended_evaluation(), indent=2))"
 
-- backend/ingestion.py, features.py, replay.py: validation and observed-history processing.
-- backend/detection.py: evidence, mapped-identity screening and bounded directed exposure paths.
-- backend/reasoning.py, assessment.py: hypotheses, minimum-question heuristic, policy and isolated hypothetical verification.
-- backend/storage.py: demo roles, authorized snapshot persistence, review and audit history.
-- backend/main.py: optional local HTTP API, dataset fixture validation, replay, queue and metrics.
-- frontend/: static HTML, CSS and JavaScript, no external frontend dependencies.
-- backend/demo.py, evaluate.py, tests/: reproducible synthetic demonstration.
-- config/settings.json: versioned demo policy, questions and weights.
+## Scope and architecture
+contracts, ingestion, datasets, replay, features -> detection -> reasoning -> assessment -> storage -> local API and browser. Evidence records carry source IDs, configuration and dataset digests. SQLite stores append-only revision history and local dataset registry. Explicit staff assignment, customer ownership checks, simulated outcomes and protected sanctions referrals. No LLM or ML runtime required.
 
-The technical guide's consolidated dictionary-based reference layout replaces the initial experimental dataclass skeleton; the original commit remains in history. See docs/progress.md and docs/requirements.md for exact verification and gaps.
-
-## Status
-
-Local verification: 22 tests passed with optional API dependencies installed; 20 passed and 2 optional tests skipped with site-packages disabled. Python statement coverage 94%, compilation/indentation checks and JavaScript syntax check passed. Browser navigation was blocked by the test environment's administrator policy, so visual and browser interaction acceptance remains unverified. No production effectiveness, bank approval or full release readiness is claimed.
+The roadmap is the source of acceptance criteria. See docs/traceability.md, docs/progress.md and THIRD_PARTY_NOTICES. No real-world accuracy or bank approval is asserted. The new gap-closure code requires a fresh regression run; earlier 22-test results apply only to the earlier commit.

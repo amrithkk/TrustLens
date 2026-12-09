@@ -50,7 +50,11 @@ def answer(state,revision,qid,value,recorded_at=None):
     return recalculate(s)
 
 
-def counterfactual(state):
-    s=deepcopy(state)
-    s["evidence"].append({"id":"HYPOTHETICAL","type":"VERIFIED_DEPOSIT","fact":"Hypothetical independent verification","quality":1.0,"sources":[],"values":{}})
-    return {"hypothetical":True,"before":state["recommendation"],"after":recalculate(s)["recommendation"]}
+def counterfactual(state, scenario="VERIFIED_DEPOSIT"):
+    allowed = {"VERIFIED_DEPOSIT", "OFFICIAL_YES", "INVESTMENT_PRESSURE", "BENEFICIARY_CHANGED"}
+    if scenario not in allowed:
+        raise ValueError("Unsupported hypothetical evidence")
+    s = deepcopy(state)
+    s["evidence"].append({"id":"HYPOTHETICAL","type":scenario,"fact":"Hypothetical evidence only","quality":1.0,"sources":[],"values":{}})
+    result = recalculate(s)
+    return {"hypothetical":True,"scenario":scenario,"before":state["recommendation"],"after":result["recommendation"]}

@@ -1,0 +1,5 @@
+# Dependency inventory (not approval)
+
+Core Python standard library: Python Software Foundation license; SQLite public domain.
+Optional local HTTP/UI: FastAPI (MIT), Pydantic (MIT), Uvicorn (BSD-3-Clause), HTTPX (BSD-3-Clause).
+Project-level license descriptions only. Verify exact pinned builds, transitive packages and required notices through the bank's approved package process before use. No third-party code is vendored. No model weights, external AI APIs or real data.

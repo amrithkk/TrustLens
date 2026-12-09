@@ -7,7 +7,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from .ingestion import load, ROOT
 from .datasets import DatasetRegistry, prepare, MAX_BYTES
-from .evaluate import evaluate
+from .evaluate import evaluate, extended_evaluation
 from .assessment import assess, answer, counterfactual
 from .storage import Store, ROLES, authorize, view, review, assign, record_outcome
 
@@ -139,10 +139,10 @@ def graph(txid:str,user=Depends(actor)):
 
 
 @app.post('/transactions/{txid}/simulate')
-def simulate(txid:str,user=Depends(actor)):
+def simulate(txid: str, scenario: str = 'VERIFIED_DEPOSIT', user=Depends(actor)):
     def run():
         s=store().latest(txid); authorize(user,s,{'analyst','supervisor'})
-        return counterfactual(s)
+        return counterfactual(s, scenario)
     return handle(run)
 
 
@@ -270,3 +270,11 @@ def outcome(txid: str, body: Outcome, user=Depends(actor)):
 @app.get('/session')
 def session(user=Depends(actor)):
     return {'actor': user, 'role': ROLES[user][0]}
+
+
+@app.get('/metrics/extended')
+def metrics_extended(user=Depends(actor)):
+    def run():
+        require_staff(user)
+        return extended_evaluation()
+    return handle(run)
