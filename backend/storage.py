@@ -4,16 +4,19 @@ import sqlite3
 from datetime import datetime, timezone
 from copy import deepcopy
 from contextlib import contextmanager, closing
+from .contracts import validate_assessment
 
 # Demo identities only; API secrets are supplied by environment, never here.
 ROLES={"rahul":("customer","C001"),"vijay":("customer","C002"),
-       "analyst":("analyst",None),"supervisor":("supervisor",None),"auditor":("auditor",None)}
+       "analyst":("analyst",None),"analyst2":("analyst",None),"supervisor":("supervisor",None),"auditor":("auditor",None)}
 
 
 def authorize(actor,state,allowed):
     role,owner=ROLES.get(actor,(None,None))
     if role not in allowed or (role=="customer" and owner!=state["current"]["sender_id"]):
         raise PermissionError("Access denied")
+    if role == "analyst" and state.get("assigned_reviewer") not in (None, actor):
+        raise PermissionError("Case assigned to another reviewer")
     return role
 
 
@@ -24,7 +27,10 @@ def view(actor,state):
                 "amount_minor":state["current"]["amount_minor"],"currency":state["current"]["currency"],
                 "question":state["question"],"status":state["authorized_action"] or ("SAFETY_CHECK" if state["recommendation"]["action"]!="ALLOW" else "READY")}
     # Synthetic analyst queue is shared; production requires assignment and field policy.
-    return deepcopy(state)
+    result = deepcopy(state)
+    if role == "auditor":
+        result["question"] = None
+    return result
 
 
 class Store:
@@ -40,7 +46,10 @@ class Store:
                 CREATE TRIGGER IF NOT EXISTS no_update BEFORE UPDATE ON snapshots
                 BEGIN SELECT RAISE(ABORT,'append only'); END;
                 CREATE TRIGGER IF NOT EXISTS no_delete BEFORE DELETE ON snapshots
-                BEGIN SELECT RAISE(ABORT,'append only'); END;''')
+                BEGIN SELECT RAISE(ABORT,'append only'); END;
+                CREATE TABLE IF NOT EXISTS access_audit(id INTEGER PRIMARY KEY, actor TEXT NOT NULL,
+                    case_id TEXT NOT NULL, operation TEXT NOT NULL, outcome TEXT NOT NULL, recorded_at TEXT NOT NULL);
+                PRAGMA user_version=2;''')
 
     @contextmanager
     def connect(self):
@@ -59,11 +68,15 @@ class Store:
         # Authorization is enforced at the persistence boundary too.
         roles = {'ASSESSED': {'analyst', 'supervisor'},
                  'CLARIFIED': {'customer'}, 'REVIEW': {'analyst', 'supervisor'},
-                 'OVERRIDE': {'supervisor'}}
+                 'OVERRIDE': {'supervisor'}, 'ASSIGNED': {'supervisor'},
+                 'OUTCOME': {'analyst', 'supervisor'}}
+        validate_assessment(state)
         authorize(actor, state, roles.get(event, set()))
         case=state['transaction_id']
         if case != state['current']['transaction_id']:
             raise ValueError('Transaction mismatch')
+        if event == 'ASSESSED' and (state['authorized_action'] is not None or state['asked']):
+            raise ValueError('Invalid initial state')
         if (event == 'ASSESSED') != (expected == 0):
             raise ValueError('Invalid initial event')
         with self.connect() as db:
@@ -77,10 +90,36 @@ class Store:
                 authorize(actor, previous, roles[event])
                 if previous['current'] != state['current'] or previous['config'] != state['config']:
                     raise ValueError('Historical facts or configuration changed')
-                if previous['authorized_action'] is not None:
+                for key in ('features', 'screenings', 'paths', 'graph_metadata', 'dataset_versions'):
+                    if previous[key] != state[key]:
+                        raise ValueError('Historical evidence context changed')
+                if previous.get('case_status') == 'CLOSED':
                     raise ValueError('Case already closed')
+                if event == 'CLARIFIED':
+                    from .assessment import answer
+                    last = state['evidence'][-1]
+                    expected_state = answer(previous, expected, last['values']['question_id'],
+                                            last['values']['answer'], last['as_of'])
+                elif event in ('REVIEW', 'OVERRIDE'):
+                    expected_state = review(actor, previous, expected, state['authorized_action'],
+                                            state['outcome']['reason'], event == 'OVERRIDE')
+                elif event == 'ASSIGNED':
+                    expected_state = assign(actor, previous, expected, state['assigned_reviewer'])
+                elif event == 'OUTCOME':
+                    expected_state = record_outcome(actor, previous, expected,
+                                                   state['investigation_outcome']['status'],
+                                                   state['investigation_outcome']['reason'])
+                else:
+                    raise ValueError('Unknown transition')
+                if state != expected_state:
+                    raise ValueError('Snapshot differs from authorized transition')
             db.execute('INSERT OR IGNORE INTO cases VALUES (?)',(case,))
             db.execute('INSERT INTO snapshots VALUES (?,?,?,?,?,?)',(case,state['revision'],actor,event,datetime.now(timezone.utc).isoformat(),json.dumps(state,sort_keys=True,allow_nan=False)))
+
+    def log_access(self, actor, case, operation, outcome):
+        with self.connect() as db:
+            db.execute('INSERT INTO access_audit(actor,case_id,operation,outcome,recorded_at) VALUES(?,?,?,?,?)',
+                       (actor,case,operation,outcome,datetime.now(timezone.utc).isoformat()))
 
     def timeline(self,actor,case):
         authorize(actor,self.latest(case),{'analyst','supervisor','auditor'})
@@ -91,14 +130,17 @@ class Store:
 
 def review(actor,state,revision,action,reason,override=False):
     authorize(actor,state,{'supervisor'} if override else {'analyst','supervisor'})
-    if revision!=state['revision'] or state['authorized_action'] is not None: raise ValueError('Stale or closed case')
+    if revision != state['revision'] or state.get('case_status') == 'CLOSED':
+        raise ValueError('Stale or closed case')
+    if state['authorized_action'] is not None and (not override or state['authorized_action'] not in {'REFER_INVESTIGATION','HOLD_SIMULATED'}):
+        raise ValueError('Only an eligible reversible disposition may be overridden')
     if not reason.strip(): raise ValueError('Reason required')
-    if state['current']['status']!='INITIATED':
-        allowed={'REFER_INVESTIGATION'}
-    elif state['recommendation']['mandatory_review']:
+    if state['recommendation']['mandatory_review']:
         allowed={'REFER_SANCTIONS'}
+    elif state['current']['status']!='INITIATED':
+        allowed={'REFER_INVESTIGATION'}
     elif state['recommendation']['action']=='ESCALATE':
-        allowed={'REFER_INVESTIGATION','CANCEL_SIMULATED'}
+        allowed={'REFER_INVESTIGATION','CANCEL_SIMULATED','HOLD_SIMULATED'}
     elif state['recommendation']['action']=='CLARIFY':
         allowed={'REFER_INVESTIGATION'}
     else:
@@ -108,4 +150,34 @@ def review(actor,state,revision,action,reason,override=False):
     s['authorized_action']=action
     s['outcome']={'disposition':action,'reason':reason,'simulated':True,'override':override}
     s['question']=None
+    s['case_status']='DISPOSITION_RECORDED'
+    return s
+
+
+def assign(actor, state, revision, reviewer):
+    """A supervisor assigns an open case to an authenticated demo analyst."""
+    authorize(actor, state, {'supervisor'})
+    if revision != state['revision'] or state.get('case_status') == 'CLOSED':
+        raise ValueError('Stale or closed case')
+    if ROLES.get(reviewer, (None,))[0] != 'analyst':
+        raise ValueError('Unknown analyst')
+    s = deepcopy(state)
+    s['revision'] += 1
+    s['assigned_reviewer'] = reviewer
+    return s
+
+
+def record_outcome(actor, state, revision, status, reason):
+    """Record a separate explicitly simulated investigation outcome and close."""
+    authorize(actor, state, {'analyst', 'supervisor'})
+    if revision != state['revision'] or state.get('case_status') != 'DISPOSITION_RECORDED':
+        raise ValueError('Disposition required before outcome')
+    if status not in {'SIMULATED_SCAM', 'SIMULATED_LEGITIMATE', 'UNRESOLVED'} or not reason.strip():
+        raise ValueError('Invalid outcome')
+    if state['authorized_action'] == 'HOLD_SIMULATED':
+        raise ValueError('Resolve simulated hold before closing')
+    s = deepcopy(state)
+    s['revision'] += 1
+    s['investigation_outcome'] = {'status': status, 'reason': reason, 'simulated': True}
+    s['case_status'] = 'CLOSED'
     return s

@@ -22,7 +22,7 @@ def screen(entity_id, entities, sanctions, cfg):
     return {"status":"POTENTIAL_IDENTITY_MATCH" if candidates else "NO_MATCH_IDENTIFIED", "matches":candidates}
 
 
-def exposure(txs, current, entity, sanctions, cfg):
+def exposure(txs, current, entity, sanctions, cfg, metadata=None):
     rows = window([t for t in historical(txs,current) if t["status"]=="COMPLETED"],current,days=cfg["graph_days"])
     adj = defaultdict(list)
     for t in rows:
@@ -41,6 +41,9 @@ def exposure(txs, current, entity, sanctions, cfg):
             for node, txid, stamp in adj[path[-1]]:
                 if node not in path and len(queue) < 10000:
                     queue.append((path+[node],ids+[txid],timestamps+[stamp]))
+    if metadata is not None:
+        metadata.update({"visited": visits, "truncated": bool(queue), "depth": cfg["graph_depth"],
+                         "window_days": cfg["graph_days"], "max_paths": cfg["graph_max_paths"]})
     return results
 
 

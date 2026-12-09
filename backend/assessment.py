@@ -1,5 +1,6 @@
 """Pure orchestrator, usable from CLI, API or unit tests."""
 import json
+from datetime import datetime, timezone
 from copy import deepcopy
 from .ingestion import ROOT
 from .contracts import validate_config, Transaction
@@ -17,12 +18,13 @@ def assess(txs,current,sanctions,entities,versions,cfg=None):
     Transaction.from_record(current)
     f=features(txs,current)
     screenings={side:screen(current[side+"_id"],entities,sanctions,cfg) for side in ("sender","receiver")}
-    paths=exposure(txs,current,current["receiver_id"],sanctions,cfg)
+    graph_metadata = {}
+    paths=exposure(txs,current,current["receiver_id"],sanctions,cfg,graph_metadata)
     e=evidence_for(current,f,screenings,paths,cfg,versions)
     return recalculate({"transaction_id":current["transaction_id"],"current":current,
-        "features":f,"screenings":screenings,"paths":paths,"evidence":e,
+        "features":f,"screenings":screenings,"paths":paths,"graph_metadata":graph_metadata,"evidence":e,
         "config":cfg,"dataset_versions":versions,"asked":[],"revision":1,
-        "authorized_action":None,"outcome":None})
+        "authorized_action":None,"outcome":None,"case_status":"OPEN","assigned_reviewer":None,"investigation_outcome":None})
 
 
 def recalculate(state):
@@ -36,7 +38,7 @@ def recalculate(state):
     return s
 
 
-def answer(state,revision,qid,value):
+def answer(state,revision,qid,value,recorded_at=None):
     if revision!=state["revision"] or state["authorized_action"] is not None: raise ValueError("Stale or closed assessment")
     q=state["question"]
     if not q or qid!=q["id"] or value not in q["options"]: raise ValueError("Invalid question or answer")
@@ -44,7 +46,7 @@ def answer(state,revision,qid,value):
     kind=s["config"]["questions"][qid]["answers"][value]
     s["revision"]+=1
     s["asked"].append(qid)
-    s["evidence"].append({"id":f"{s['transaction_id']}-A{s['revision']}","type":kind,"fact":f"Customer selected {value} for {qid}","sources":[f"clarification:{qid}:{s['revision']}"],"values":{"question_id":qid,"answer":value},"quality":0.8,"as_of":s["current"]["timestamp"],"dataset_versions":s["dataset_versions"],"config_version":s["config"]["version"]})
+    s["evidence"].append({"id":f"{s['transaction_id']}-A{s['revision']}","type":kind,"fact":f"Customer selected {value} for {qid}","sources":[f"clarification:{qid}:{s['revision']}"],"values":{"question_id":qid,"answer":value},"quality":0.8,"as_of":recorded_at or datetime.now(timezone.utc).isoformat(),"algorithm_version":"clarification-v2","dataset_versions":s["dataset_versions"],"config_version":s["config"]["version"]})
     return recalculate(s)
 
 
