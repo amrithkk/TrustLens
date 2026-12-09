@@ -6,9 +6,10 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from .ingestion import load, ROOT
+from .datasets import DatasetRegistry, prepare, MAX_BYTES
 from .evaluate import evaluate
 from .assessment import assess, answer, counterfactual
-from .storage import Store, ROLES, authorize, view, review
+from .storage import Store, ROLES, authorize, view, review, assign, record_outcome
 
 app=FastAPI(title='TrustLens synthetic demo')
 app.mount('/ui', StaticFiles(directory=ROOT / 'frontend'), name='ui')
@@ -49,25 +50,39 @@ class Review(BaseModel):
     reason:str=Field(min_length=1,max_length=500)
 
 
+def registry():
+    return DatasetRegistry(os.getenv('TRUSTLENS_DB', 'trustlens.db'))
+
+
+def assess_registered(txid, user, dataset_id='fixture'):
+    authorize(user, {}, {'analyst', 'supervisor'})
+    data = registry().get(dataset_id)
+    txs = data['transactions']
+    current = next((t for t in txs if t['transaction_id'] == txid), None)
+    if current is None:
+        raise KeyError(txid)
+    db = store()
+    try:
+        return view(user, db.latest(txid))
+    except KeyError:
+        pass
+    s = assess(txs, current, data['sanctions'], data['entities'], data['versions'])
+    try:
+        db.save(s, user, 'ASSESSED', 0)
+    except ValueError:
+        # Concurrent replay may have registered the same immutable assessment.
+        return view(user, db.latest(txid))
+    return view(user, s)
+
+
 @app.post('/payments/{txid}/assess')
-def create(txid:str,user=Depends(actor)):
-    def run():
-        txs,sanctions,entities,versions=load()
-        current=next((t for t in txs if t['transaction_id']==txid),None)
-        if current is None: raise KeyError(txid)
-        authorize(user,{'current':current},{'analyst','supervisor'})
-        db=store()
-        try: return view(user,db.latest(txid))
-        except KeyError: pass
-        s=assess(txs,current,sanctions,entities,versions)
-        db.save(s,user,'ASSESSED',0)
-        return view(user,s)
-    return handle(run)
+def create(txid: str, dataset_id: str = 'fixture', user=Depends(actor)):
+    return handle(lambda: assess_registered(txid, user, dataset_id))
 
 
 @app.get('/transactions/{txid}/assessment')
 def get(txid:str,user=Depends(actor)):
-    return handle(lambda:view(user,store().latest(txid)))
+    return handle(lambda: audited(user, txid, 'READ', lambda: view(user, store().latest(txid))))
 
 
 @app.post('/transactions/{txid}/clarification')
@@ -80,13 +95,24 @@ def clarify(txid:str,body:Answer,user=Depends(actor)):
     return handle(run)
 
 
+def audited(user, txid, operation, fn):
+    db = store()
+    try:
+        result = fn()
+    except (PermissionError, ValueError, KeyError):
+        db.log_access(user, txid, operation, 'DENIED')
+        raise
+    db.log_access(user, txid, operation, 'ALLOWED')
+    return result
+
+
 def review_route(txid,body,user,override):
     def run():
         db=store(); old=db.latest(txid)
         s=review(user,old,body.revision,body.action,body.reason,override)
         db.save(s,user,'OVERRIDE' if override else 'REVIEW',body.revision)
         return view(user,s)
-    return handle(run)
+    return handle(lambda: audited(user, txid, 'OVERRIDE' if override else 'REVIEW', run))
 
 
 @app.post('/cases/{txid}/review')
@@ -101,15 +127,15 @@ def case_override(txid:str,body:Review,user=Depends(actor)):
 
 @app.get('/transactions/{txid}/timeline')
 def timeline(txid:str,user=Depends(actor)):
-    return handle(lambda:store().timeline(user,txid))
+    return handle(lambda: audited(user, txid, 'TIMELINE', lambda: store().timeline(user,txid)))
 
 
 @app.get('/transactions/{txid}/graph')
 def graph(txid:str,user=Depends(actor)):
     def run():
         s=store().latest(txid); authorize(user,s,{'analyst','supervisor','auditor'})
-        return {'paths':s['paths'],'screenings':s['screenings']}
-    return handle(run)
+        return {'paths':s['paths'],'screenings':s['screenings'],'scope':s.get('graph_metadata', {})}
+    return handle(lambda: audited(user, txid, 'GRAPH', run))
 
 
 @app.post('/transactions/{txid}/simulate')
@@ -121,7 +147,8 @@ def simulate(txid:str,user=Depends(actor)):
 
 
 class ReplayRequest(BaseModel):
-    index: int = Field(ge=0)
+    index: int | None = Field(default=None, ge=0)
+    dataset_id: str = 'fixture'
 
 
 def require_staff(user):
@@ -132,9 +159,7 @@ def require_staff(user):
 def datasets(user=Depends(actor)):
     def run():
         require_staff(user)
-        txs, sanctions, entities, versions = load()
-        return {'synthetic': True, 'transactions': len(txs), 'sanctions': len(sanctions),
-                'entities': len(entities), 'versions': versions}
+        return registry().summary(registry().get('fixture'))
     return handle(run)
 
 
@@ -142,11 +167,14 @@ def datasets(user=Depends(actor)):
 def replay_next(body: ReplayRequest, user=Depends(actor)):
     def run():
         authorize(user, {}, {'analyst', 'supervisor'})
-        txs, _, _, _ = load()
-        if body.index >= len(txs):
+        reg = registry()
+        txs = reg.get(body.dataset_id)['transactions']
+        index = reg.cursor(body.dataset_id) if body.index is None else body.index
+        if index >= len(txs):
             return {'done': True, 'next_index': len(txs), 'assessment': None}
-        result = create(txs[body.index]['transaction_id'], user)
-        return {'done': False, 'next_index': body.index + 1, 'assessment': result}
+        result = assess_registered(txs[index]['transaction_id'], user, body.dataset_id)
+        next_index = reg.advance(body.dataset_id, index) if body.index is None else index + 1
+        return {'done': False, 'next_index': next_index, 'assessment': result}
     return handle(run)
 
 
@@ -157,8 +185,18 @@ def cases(user=Depends(actor)):
         db = store()
         with db.connect() as connection:
             ids = connection.execute('SELECT id FROM cases ORDER BY id').fetchall()
-        return [{'transaction_id': txid, 'revision': (state := db.latest(txid))['revision'],
-                 'recommendation': state['recommendation']['action']} for (txid,) in ids]
+        result = []
+        for (txid,) in ids:
+            state = db.latest(txid)
+            try:
+                authorize(user, state, {'analyst', 'supervisor', 'auditor'})
+            except PermissionError:
+                continue
+            result.append({'transaction_id': txid, 'revision': state['revision'],
+                           'recommendation': state['recommendation']['action'],
+                           'case_status': state.get('case_status', 'OPEN'),
+                           'assigned_reviewer': state.get('assigned_reviewer')})
+        return result
     return handle(run)
 
 
@@ -168,3 +206,67 @@ def metrics(user=Depends(actor)):
         require_staff(user)
         return {'synthetic': True, 'scenario_count': 4, 'counts': evaluate(report=False)}
     return handle(run)
+
+
+class DatasetUpload(BaseModel):
+    transactions: str = Field(max_length=MAX_BYTES)
+    entities: str = Field(max_length=MAX_BYTES)
+    sanctions: str = Field(max_length=MAX_BYTES)
+    mapping: dict[str, str] = Field(default_factory=dict)
+    synthetic_confirmed: bool
+
+
+@app.post('/datasets')
+def register_dataset(body: DatasetUpload, user=Depends(actor)):
+    def run():
+        authorize(user, {}, {'analyst', 'supervisor'})
+        if not body.synthetic_confirmed:
+            raise ValueError('Only authorized synthetic data is permitted')
+        import csv
+        try:
+            data = prepare(body.transactions, body.entities, body.sanctions, body.mapping)
+        except csv.Error as exc:
+            raise ValueError('Malformed CSV') from exc
+        return registry().register(data)
+    return handle(run)
+
+
+@app.get('/datasets/list')
+def list_datasets(user=Depends(actor)):
+    return handle(lambda: (require_staff(user), registry().list())[1])
+
+
+class Assignment(BaseModel):
+    revision: int = Field(ge=1)
+    reviewer: str
+
+
+class Outcome(BaseModel):
+    revision: int = Field(ge=1)
+    status: str
+    reason: str = Field(min_length=1, max_length=500)
+
+
+@app.post('/cases/{txid}/assign')
+def assign_case(txid: str, body: Assignment, user=Depends(actor)):
+    def run():
+        db = store()
+        state = assign(user, db.latest(txid), body.revision, body.reviewer)
+        db.save(state, user, 'ASSIGNED', body.revision)
+        return view(user, state)
+    return handle(lambda: audited(user, txid, 'ASSIGN', run))
+
+
+@app.post('/cases/{txid}/outcome')
+def outcome(txid: str, body: Outcome, user=Depends(actor)):
+    def run():
+        db = store()
+        state = record_outcome(user, db.latest(txid), body.revision, body.status, body.reason)
+        db.save(state, user, 'OUTCOME', body.revision)
+        return view(user, state)
+    return handle(lambda: audited(user, txid, 'OUTCOME', run))
+
+
+@app.get('/session')
+def session(user=Depends(actor)):
+    return {'actor': user, 'role': ROLES[user][0]}

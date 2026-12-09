@@ -91,7 +91,7 @@ class Store:
                 if previous['current'] != state['current'] or previous['config'] != state['config']:
                     raise ValueError('Historical facts or configuration changed')
                 for key in ('features', 'screenings', 'paths', 'graph_metadata', 'dataset_versions'):
-                    if previous[key] != state[key]:
+                    if previous.get(key) != state.get(key):
                         raise ValueError('Historical evidence context changed')
                 if previous.get('case_status') == 'CLOSED':
                     raise ValueError('Case already closed')
